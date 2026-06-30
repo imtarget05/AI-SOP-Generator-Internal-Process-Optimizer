@@ -1,0 +1,52 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: 18
+        cache: 'npm'
+
+    - name: Install Dependencies
+      run: npm install --no-audit --no-fund --prefer-offline
+
+    - name: Check for Syntax & Lint Errors
+      run: npm run lint
+
+    - name: Check for Exposed API Keys & Secrets
+      run: |
+        echo "🔍 Scanning code for exposed API keys..."
+        
+        # Scan for potential Anthropic keys (sk-ant-), OpenRouter keys (sk-or-), and Notion integration secrets (secret_)
+        # Exclude template files, next build artifacts, node_modules, and git directories
+        EXPOSED_KEYS=$(grep -rnw --exclude-dir={node_modules,.next,.git} --exclude={*.example,*.lock,package-lock.json,tsconfig.json} -E "sk-ant-|sk-or-|secret_[a-zA-Z0-9]{20,}" . || true)
+        
+        if [ ! -z "$EXPOSED_KEYS" ]; then
+          echo "❌ ERROR: Hardcoded API keys or Notion secrets detected in the codebase!"
+          echo "Please move all credentials to a .env.local file (which is gitignored)."
+          echo "Exposed findings:"
+          echo "$EXPOSED_KEYS"
+          exit 1
+        else
+          echo "✅ No exposed secrets found in source files."
+        fi
+
+    - name: Verify Build Compilation
+      run: npm run build
+      env:
+        # Mock environment variables to satisfy build-time requirements
+        NEXT_PUBLIC_HAS_API_KEY: "true"
+        ANTHROPIC_API_KEY: "dummy-key"
