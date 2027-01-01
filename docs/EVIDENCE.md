@@ -38,6 +38,8 @@ behavior only. It does not prove a production identity provider, distributed
 locking, database durability, Notion/Sheets retry semantics, or real tenant
 administration.
 
+Raw terminal transcript: [`evidence/authenticated-approval-idempotency-smoke.txt`](evidence/authenticated-approval-idempotency-smoke.txt).
+
 ## Not established
 
 The localhost smoke does not verify Anthropic, Notion, or Google Sheets integration, a production identity provider, database-backed distributed locking, external retry behavior, or production performance. The authenticated local fixture does verify actor/tenant-bound approval and file-backed idempotency claim/replay behavior in the local process environment.
