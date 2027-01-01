@@ -22,6 +22,7 @@ export interface SOPStep {
   timeEstimate: string;
   checklist: string[];
   notes?: string;
+  dependsOn?: number[];
 }
 
 export interface SOP {

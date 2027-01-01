@@ -1,82 +1,87 @@
-# AI SOP Generator & Internal Process Optimizer
+# AI SOP Generator
 
-> Công cụ tự động hóa quy trình nội bộ, chuẩn hóa mô tả thô thành tài liệu SOP (Standard Operating Procedure) chuyên nghiệp và lưu trữ tự động.
+An engineering prototype that turns a process description into an editable Standard Operating Procedure (SOP), represents step prerequisites as a validated dependency graph, and optionally writes the result to Notion and Google Sheets.
 
----
+> **Status:** Prototype, not production-ready. Authentication, organization isolation, durable approvals, idempotent external writes, and live integration verification remain outstanding.
 
-## 🎯 Tổng quan dự án
+## Engineering focus
 
-* **Công nghệ sử dụng:** Next.js (React), TypeScript, Claude API (Anthropic / OpenRouter SDK), Notion API Client, Google Sheets API.
-* **Người thực hiện:** Mai Nguyễn Bỉnh Tấn (Vận hành & Phát triển Giải pháp Tối ưu hóa quy trình).
-* **Mục tiêu:** Tự động hóa và chuẩn hóa 100% tài liệu quy trình vận hành trong doanh nghiệp.
+The portfolio case for this repository is dependency-aware procedure editing and revision integrity:
 
----
+- SOP steps can declare prerequisite step IDs in the editor.
+- Shared validation rejects missing, duplicate, self-referential, or cyclic dependencies and supports deterministic topological ordering.
+- A graph helper computes all downstream steps affected by a changed step.
+- The user explicitly acknowledges the displayed revision before saving. The server signs a short-lived token bound to the exact SOP content and rejects stale or modified revisions.
 
-## 🛑 1. Vấn đề (Problem)
-Trong các doanh nghiệp đang tăng trưởng (scale-up), việc viết tài liệu quy trình (SOP) thủ công gặp nhiều khó khăn:
-* ⏳ **Tốn thời gian:** Mất từ **2–5 tiếng** để viết xong một SOP chi tiết bằng Word/Google Docs.
-* ❌ **Không đồng nhất:** Mỗi người viết một kiểu, thiếu cấu trúc chuẩn, dễ bỏ sót checklist công việc và các rủi ro vận hành quan trọng.
-* 🗄️ **Khó lưu trữ và theo dõi:** Tài liệu lưu tản mác, không có lịch sử phiên bản (version history) rõ ràng, khó kiểm soát ai đã tạo và cập nhật khi nào.
+The acknowledgment token is not authenticated approval. It does not identify a person, enforce organization access, create a durable audit record, or prevent replay until expiry.
 
----
-
-## 💡 2. Phương pháp giải quyết (Method)
-Xây dựng một ứng dụng web tự động hóa quy trình khép kín:
-* **AI Engine (Claude 3.5 Sonnet / OpenRouter):** Sử dụng Trí tuệ nhân tạo để phân tích mô tả bằng ngôn ngữ tự nhiên thô của nhân viên → Tự động cấu trúc hóa thành SOP chuẩn gồm: *Mục đích, Phạm vi, Các bước thực hiện, Người phụ trách, Checklist chi tiết từng bước, Rủi ro tiềm ẩn và Tài liệu tham khảo*.
-* **Interactive Editor:** Cung cấp giao diện trực quan cho phép người dùng xem trước và tùy chỉnh nhanh (sửa text, thêm/xóa checklist, đổi người phụ trách) trước khi lưu.
-* **Tích hợp API Lưu trữ:**
-  * **Notion API:** Tạo trang tài liệu SOP tự động, phân loại theo phòng ban, danh mục (Category) và gán thẻ (Tags) trong database tập trung.
-  * **Google Sheets API:** Tự động ghi nhận log lịch sử (Timestamp, Người tạo, Tên SOP, Notion Link, Trạng thái) giúp theo dõi và kiểm soát phiên bản.
-
----
-
-## ⚙️ 3. Luồng thực thi (Execution Flow)
+## Architecture
 
 ```mermaid
-graph TD
-    A[1. Nhân viên nhập mô tả thô & thông tin] --> B[2. Claude AI phân tích & tạo SOP JSON]
-    B --> C[3. Người dùng xem & chỉnh sửa trực tiếp trên giao diện]
-    C --> D[4. Nhấn Approve & Lưu]
-    D --> E[Notion API: Lưu trang tài liệu kèm tags]
-    D --> F[Google Sheets API: Log lịch sử & phiên bản]
+flowchart LR
+  UI[Next.js editor] --> GEN[POST /api/generate]
+  GEN --> LLM[Configured language model or offline demo]
+  UI --> GRAPH[Dependency editor and validation]
+  UI --> ACK[POST /api/approve]
+  ACK --> SIGN[HMAC of canonical revision and expiry]
+  UI --> SAVE[POST /api/save]
+  SAVE --> VERIFY[Verify signature and current revision]
+  VERIFY --> NOTION[Notion, when configured]
+  NOTION --> SHEETS[Google Sheets log, when configured]
 ```
 
-1. **Bước 1 — Nhập liệu:** Nhân viên nhập mô tả ngắn bằng tiếng Việt hoặc tiếng Anh, chọn phòng ban và điền tên của mình.
-2. **Bước 2 — AI Xử lý:** Hệ thống gọi API Claude xử lý mô tả thô dựa trên System Prompt chuyên sâu để trả về cấu trúc SOP chuẩn.
-3. **Bước 3 — Preview & Edit:** Người dùng mở rộng từng bước để sửa thông tin hoặc thêm/bớt checklist nếu cần.
-4. **Bước 4 — Approve & Sync:** Một click chuột để lưu trữ đồng bộ lên cả Notion và Google Sheets trong 2 giây.
+Graph and token logic live in `src/lib/sop-integrity.mjs`; request-level SOP validation is in `src/lib/validation.ts`. The API refuses to save if the submitted content differs from the acknowledged revision.
 
----
+## Local setup
 
-## 🏆 4. Kết quả đạt được (Results)
+Requirements: Node.js 20.9 or newer.
 
-Sau khi thử nghiệm thực tế với **10 SOP mẫu** (chi tiết tại [docs/SAMPLE_SOPS.md](docs/SAMPLE_SOPS.md)):
-* ⚡ **Tiết kiệm thời gian:** Giảm **87–90%** thời gian viết và lưu trữ SOP (từ trung bình **218 phút** viết tay xuống còn **~9 phút** khi sử dụng tool).
-* 🎯 **Chất lượng nâng cao:** Điểm số cấu trúc và checklist tăng từ **2.77/5** (thủ công) lên **4.58/5** (AI tạo), hạn chế tối đa việc bỏ sót rủi ro vận hành.
-* 📊 **Lịch sử rõ ràng:** 100% lượt tạo SOP đều được log chính xác lên Google Sheets và lưu trữ tập trung, chuyên nghiệp trên Notion Database.
+```bash
+npm ci
+cp .env.example .env.local
+```
 
----
+Set `SOP_APPROVAL_SECRET` in `.env.local` to a random secret of at least 32 bytes. For example, generate one locally with:
 
-## ⚙️ 5. Quy trình CI/CD tự động (CI/CD Pipeline)
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
 
-Dự án được cấu hình quy trình tích hợp liên tục (CI/CD) tối giản tại `.github/workflows/ci.yml`:
-1. **Trigger:** Tự động kích hoạt khi có sự thay đổi (Push hoặc Pull Request) trên nhánh `main` hoặc `master`.
-2. **GitHub Actions kiểm thử:**
-   * **Kiểm tra lỗi cú pháp & Lint:** Chạy `npm run lint` để đảm bảo code sạch.
-   * **Quét rò rỉ API Keys:** Quét toàn bộ mã nguồn chống rò rỉ các chuỗi key `sk-ant-`, `sk-or-` hoặc Notion `secret_`.
-   * **Kiểm tra biên dịch:** Chạy thử `npm run build` để kiểm tra lỗi TypeScript/Next.js trước khi build.
-3. **Auto-Redeploy:** Khi toàn bộ bước kiểm thử trên GitHub Actions thành công, nền tảng Cloud (Vercel/Streamlit Cloud) sẽ tự động đồng bộ và redeploy phiên bản mới nhất.
+Then run:
 
----
+```bash
+npm run dev
+```
 
-## 📖 Tài liệu đính kèm
-* [Hướng dẫn cài đặt & cấu hình chi tiết (Notion / Sheets API)](docs/USER_GUIDE.md)
-* [Báo cáo chi tiết kiểm thử tính năng (Test Cases)](docs/TEST_REPORT.md)
-* [Bảng phân tích ROI & So sánh thời gian thực tế](docs/TIME_COMPARISON_REPORT.md)
-* [Danh sách 5 Bug cốt lõi đã tìm thấy và cách xử lý](docs/BUG_LIST.md)
+Without AI provider credentials, generation uses the application's demo path. With no Notion configuration, save returns an explicit non-persisting demo result. Never put real credentials in source control.
 
-### Save reliability and offline verification
+## Verification
 
-The save API validates nested SOP fields and rejects malformed bodies with HTTP 400. With no Notion configuration it returns `mode: demo` and `sheetsStatus: skipped` (no external writes). Partial Notion configuration returns 503. A Notion request failure is 502; check the destination before retrying because the remote write may have completed. If Notion returns success and Sheets fails, the response retains the real Notion URL and reports Sheets `failed` rather than implying both succeeded. The UI distinguishes these outcomes. This is not durable idempotency: production still requires authentication, organization isolation, persisted approval/idempotency records, and security review. Demo output is a sample template, not evidence of live LLM or integrations.
+```bash
+npm run lint
+npm run test:integrity
+npm run build
+node scripts/smoke-api.mjs
+```
 
-Run `npm ci`, `npm run build`, then `node scripts/smoke-api.mjs` for a localhost HTTP smoke test with all integration credentials explicitly disabled. No external services or paid API calls are used. Live integrations remain unverified by that smoke test.
+The API smoke starts a localhost server, disables provider and storage credentials, and uses a test-only signing key. It checks malformed input, graph-cycle rejection, valid acknowledgment, stale and tampered revision rejection, and the offline demo save. Exact results are in [`docs/EVIDENCE.md`](docs/EVIDENCE.md) and [`docs/evidence/`](docs/evidence/).
+
+## Security and integration boundaries
+
+- Configure `SOP_APPROVAL_SECRET` using a protected environment variable. The server returns HTTP 503 when it is absent or too short.
+- The approval route is not an identity provider. A caller able to invoke it can acknowledge content; add authentication and organization-scoped authorization before relying on approvals.
+- Tokens are stateless and expire after 30 minutes. Saves are not durably idempotent; external retries can create duplicate effects.
+- Provider/storage credentials are not used in the offline smoke. No live Anthropic, Notion, or Google Sheets integration result is claimed.
+- Review dependency updates and advisories before any deployment.
+- The current Next.js ESLint plugin tree does not accept ESLint 10; the compatible ESLint 9.39.5 release is flagged unsupported. See [`docs/EVIDENCE.md`](docs/EVIDENCE.md).
+
+## Project notes
+
+- [Case study](docs/CASE_STUDY.md)
+- [Interview notes](docs/INTERVIEW.md)
+- [Evidence and limitations](docs/EVIDENCE.md)
+- [Engineering handoff](docs/HANDOFF.md)
+- [Original contributions](ORIGINAL_CONTRIBUTIONS.md)
+- [User guide](docs/USER_GUIDE.md)
+
+The codebase uses existing Next.js/React and provider SDK dependencies. The graph and revision-integrity implementation in this case study uses Node.js standard-library crypto and includes no copied external OSS implementation.

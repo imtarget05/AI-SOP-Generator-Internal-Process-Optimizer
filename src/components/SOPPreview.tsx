@@ -7,11 +7,21 @@ interface SOPPreviewProps {
   sop: EditableSOP;
   onChange: (sop: EditableSOP) => void;
   onApprove: () => void;
+  onSave: () => void;
+  approvalToken: string | null;
   onBack: () => void;
-  isSaving: boolean;
+  isBusy: boolean;
 }
 
-export default function SOPPreview({ sop, onChange, onApprove, onBack, isSaving }: SOPPreviewProps) {
+export default function SOPPreview({
+  sop,
+  onChange,
+  onApprove,
+  onSave,
+  approvalToken,
+  onBack,
+  isBusy,
+}: SOPPreviewProps) {
   const [expandedSteps, setExpandedSteps] = useState<Set<number>>(new Set([1]));
 
   const toggleStep = (id: number) => {
@@ -209,6 +219,35 @@ export default function SOPPreview({ sop, onChange, onApprove, onBack, isSaving 
                     </div>
                   </div>
 
+                  <div className="step-field">
+                    <label className="step-field-label" htmlFor={`dependencies-${step.id}`}>
+                      Các bước tiên quyết
+                    </label>
+                    <select
+                      id={`dependencies-${step.id}`}
+                      className="step-field-input"
+                      multiple
+                      value={(step.dependsOn ?? []).map(String)}
+                      onChange={(event) => {
+                        const dependsOn = Array.from(
+                          event.currentTarget.selectedOptions,
+                          (option) => Number(option.value),
+                        );
+                        updateStep(step.id, { dependsOn });
+                      }}
+                      aria-label={`Các bước tiên quyết của bước ${step.id}`}
+                    >
+                      {sop.steps
+                        .filter((candidate) => candidate.id !== step.id)
+                        .map((candidate) => (
+                          <option key={candidate.id} value={candidate.id}>
+                            Bước {candidate.id}: {candidate.title}
+                          </option>
+                        ))}
+                    </select>
+                    <small>Chọn các bước phải hoàn tất trước bước này.</small>
+                  </div>
+
                   {/* Checklist */}
                   <div className="step-field">
                     <span className="step-field-label">✅ Checklist ({step.checklist.length} mục)</span>
@@ -347,29 +386,34 @@ export default function SOPPreview({ sop, onChange, onApprove, onBack, isSaving 
             className="btn btn-secondary"
             onClick={onBack}
             type="button"
-            disabled={isSaving}
+            disabled={isBusy}
           >
             ← Chỉnh lại
           </button>
           <button
             id="approve-save-btn"
             className="btn btn-success btn-lg"
-            onClick={onApprove}
+            onClick={approvalToken ? onSave : onApprove}
             type="button"
-            disabled={isSaving}
+            disabled={isBusy}
           >
-            {isSaving ? (
+            {isBusy ? (
               <>
                 <span style={{ animation: "spin 1s linear infinite", display: "inline-block" }}>⟳</span>
-                <span>Đang lưu...</span>
+                <span>{approvalToken ? "Đang lưu..." : "Đang xác nhận..."}</span>
               </>
             ) : (
               <>
-                <span>✅</span>
-                <span>Phê duyệt & Lưu vào Notion</span>
+                <span>{approvalToken ? "💾" : "✅"}</span>
+                <span>{approvalToken ? "Lưu phiên bản đã xác nhận" : "Tôi đã xem xét phiên bản này"}</span>
               </>
             )}
           </button>
+          {approvalToken && (
+            <p role="status" style={{ width: "100%", textAlign: "right", color: "var(--color-text-muted)" }}>
+              Nội dung thay đổi sẽ hủy xác nhận và cần xem xét lại.
+            </p>
+          )}
         </div>
       </div>
     </div>

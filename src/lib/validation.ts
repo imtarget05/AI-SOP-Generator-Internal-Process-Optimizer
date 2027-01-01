@@ -1,4 +1,5 @@
 import type { EditableSOP, SOPInput } from "../types/sop";
+import { validateSOPGraph } from "./sop-integrity.mjs";
 
 const categories = new Set(["Vận hành", "Kinh doanh", "Kỹ thuật", "HR & Nhân sự", "Tài chính", "Marketing", "Khách hàng", "Khác"]);
 const statuses = new Set(["Draft", "Active", "Archived"]);
@@ -14,9 +15,10 @@ export function isEditableSOP(v: unknown): v is EditableSOP {
   if (!str(v.reviewDate, 10) || !/^\d{4}-\d{2}-\d{2}$/.test(v.reviewDate) || !Number.isFinite(Date.parse(v.reviewDate)) || new Date(v.reviewDate).toISOString().slice(0,10) !== v.reviewDate || !str(v.createdAt, 50) || !Number.isFinite(Date.parse(v.createdAt))) return false;
   if (!strings(v.tags) || !strings(v.risks) || !strings(v.references) || !Array.isArray(v.steps) || !v.steps.length || v.steps.length > 20) return false;
   const ids = new Set<number>();
-  return v.steps.every(s => {
+  const validSteps = v.steps.every(s => {
     if (!record(s) || typeof s.id !== "number" || !Number.isSafeInteger(s.id) || s.id < 1 || ids.has(s.id)) return false;
     ids.add(s.id);
-    return str(s.title, 200) && str(s.description, 2000) && str(s.responsible, 200) && str(s.timeEstimate, 100) && strings(s.checklist) && (s.notes == null || str(s.notes, 1000, 0));
+    return str(s.title, 200) && str(s.description, 2000) && str(s.responsible, 200) && str(s.timeEstimate, 100) && strings(s.checklist) && (s.notes == null || str(s.notes, 1000, 0)) && (s.dependsOn == null || (Array.isArray(s.dependsOn) && s.dependsOn.length <= 20 && s.dependsOn.every(id => typeof id === "number" && Number.isSafeInteger(id))));
   });
+  return validSteps && validateSOPGraph(v.steps).valid;
 }

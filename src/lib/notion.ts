@@ -20,6 +20,7 @@ export async function saveSOP(sop: EditableSOP): Promise<string> {
         `  Mô tả: ${s.description}\n` +
         `  Người phụ trách: ${s.responsible}\n` +
         `  Thời gian: ${s.timeEstimate}\n` +
+        `  Phụ thuộc vào bước: ${s.dependsOn?.length ? s.dependsOn.join(", ") : "Không"}\n` +
         `  Checklist:\n${s.checklist.map((c) => `    - ${c}`).join("\n")}` +
         (s.notes ? `\n  Lưu ý: ${s.notes}` : "")
     )

@@ -1,0 +1,6 @@
+▲ Next.js 16.5.3
+- Local:         http://127.0.0.1:4319
+- Network:       http://127.0.0.1:4319
+✓ Ready in 869ms
+✓ Running next.config.js took 20ms
+PASS: malformed, wrong type, oversized, valid generation, malformed and duplicate steps, cyclic graph, valid approval, stale revision, tampered approval and demo save (11 checks)
