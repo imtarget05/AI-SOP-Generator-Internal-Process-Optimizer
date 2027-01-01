@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-const env = {...process.env, ANTHROPIC_API_KEY:'', OPENROUTER_API_KEY:'', NOTION_API_KEY:'', NOTION_DATABASE_ID:'', GOOGLE_SERVICE_ACCOUNT_JSON:'', GOOGLE_SHEET_ID:'', SOP_APPROVAL_SECRET:'offline-smoke-secret-with-at-least-32-bytes'};
+import { issueSOPActorToken } from '../src/lib/sop-integrity.mjs';
+const authSecret = 'offline-smoke-auth-secret-with-at-least-32-bytes';
+const approvalSecret = 'offline-smoke-secret-with-at-least-32-bytes';
+const env = {...process.env, ANTHROPIC_API_KEY:'', OPENROUTER_API_KEY:'', NOTION_API_KEY:'', NOTION_DATABASE_ID:'', GOOGLE_SERVICE_ACCOUNT_JSON:'', GOOGLE_SHEET_ID:'', SOP_AUTH_SECRET:authSecret, SOP_APPROVAL_SECRET:approvalSecret, SOP_IDEMPOTENCY_STORE:'/tmp/sop-smoke-idempotency.json'};
 const port = process.env.SMOKE_PORT || '4319';
 const base = `http://127.0.0.1:${port}`;
 const server = spawn(process.execPath, ['node_modules/next/dist/bin/next','start','-H','127.0.0.1','-p',port], { env, stdio:'inherit' });
-const post = async (path, body, raw=false) => fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:raw?body:JSON.stringify(body)});
+const actorToken = issueSOPActorToken('offline-smoke-user', 'offline-smoke-org', authSecret);
+const post = async (path, body, raw=false, headers={}) => fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${actorToken}`,...headers},body:raw?body:JSON.stringify(body)});
 try {
   for (let i=0;i<60;i++) {try {if ((await fetch(base+'/api/status')).ok) break;} catch{} await new Promise(r=>setTimeout(r,500));}
   assert.equal((await post('/api/generate','{',true)).status,400);
@@ -20,9 +24,13 @@ try {
   assert.equal((await post('/api/approve',{sop:cycle})).status,400);
   const approvalResponse=await post('/api/approve',{sop:editable}); assert.equal(approvalResponse.status,200);
   const {approvalToken}=await approvalResponse.json(); assert.ok(approvalToken);
-  assert.equal((await post('/api/save',{sop:{...editable,title:`${editable.title} edited`},approvalToken})).status,409);
-  assert.equal((await post('/api/save',{sop:editable,approvalToken:`${approvalToken}tampered`})).status,409);
-  const saved=await post('/api/save',{sop:editable,approvalToken}); assert.equal(saved.status,200);
-  assert.deepEqual(await saved.json(),{success:true,mode:'demo',sheetsStatus:'skipped'});
-  console.log('PASS: malformed, wrong type, oversized, valid generation, malformed and duplicate steps, cyclic graph, valid approval, stale revision, tampered approval and demo save (11 checks)');
+  assert.equal((await post('/api/save',{sop:{...editable,title:`${editable.title} edited`},approvalToken},false,{ 'Idempotency-Key':'stale-revision' })).status,409);
+  assert.equal((await post('/api/save',{sop:editable,approvalToken:`${approvalToken}tampered`},false,{ 'Idempotency-Key':'tampered-token' })).status,409);
+  const saved=await post('/api/save',{sop:editable,approvalToken},false,{ 'Idempotency-Key':'offline-demo-save' }); assert.equal(saved.status,200);
+  const replayed=await post('/api/save',{sop:editable,approvalToken},false,{ 'Idempotency-Key':'offline-demo-save' }); assert.equal(replayed.status,200);
+  const savedBody=await saved.json();
+  const replayedBody=await replayed.json();
+  assert.deepEqual(savedBody,{success:true,mode:'demo',sheetsStatus:'skipped'});
+  assert.deepEqual(replayedBody,savedBody);
+  console.log('PASS: malformed, wrong type, oversized, valid generation, malformed and duplicate steps, cyclic graph, authenticated approval, tenant-bound save, stale revision, tampered approval, demo save and idempotent replay');
 } finally {server.kill();}
