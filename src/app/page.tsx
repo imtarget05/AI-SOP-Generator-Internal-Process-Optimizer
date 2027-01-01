@@ -13,7 +13,7 @@ type AppState = "input" | "loading" | "preview" | "saving" | "done";
 export default function Home() {
   const [appState, setAppState] = useState<AppState>("input");
   const [currentSOP, setCurrentSOP] = useState<EditableSOP | null>(null);
-  const [savedResult, setSavedResult] = useState<{ notionUrl: string } | null>(null);
+  const [savedResult, setSavedResult] = useState<SaveResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isDemo, setIsDemo] = useState(true);
   const [integrations, setIntegrations] = useState({ hasNotion: false, hasSheets: false });
@@ -87,7 +87,7 @@ export default function Home() {
         throw new Error(data.error || "Lỗi khi lưu SOP");
       }
 
-      setSavedResult({ notionUrl: data.notionUrl || "https://notion.so/demo-page" });
+      setSavedResult(data);
       setAppState("done");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Lỗi lưu dữ liệu";
@@ -203,6 +203,8 @@ export default function Home() {
             <SuccessModal
               sopTitle={currentSOP.title}
               notionUrl={savedResult.notionUrl}
+              mode={savedResult.mode}
+              sheetsStatus={savedResult.sheetsStatus}
               stepCount={currentSOP.steps.length}
               onCreateNew={handleReset}
             />

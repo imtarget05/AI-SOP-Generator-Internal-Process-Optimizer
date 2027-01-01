@@ -32,7 +32,7 @@ jobs:
         
         # Scan for potential Anthropic keys (sk-ant-), OpenRouter keys (sk-or-), and Notion integration secrets (secret_)
         # Exclude template files, next build artifacts, node_modules, and git directories
-        EXPOSED_KEYS=$(grep -rnw --exclude-dir={node_modules,.next,.git} --exclude={*.example,*.lock,package-lock.json,tsconfig.json} -E "sk-ant-|sk-or-|secret_[a-zA-Z0-9]{20,}" . || true)
+        EXPOSED_KEYS=$(grep -rnw --exclude-dir={node_modules,.next,.git} --exclude={*.example,*.lock,package-lock.json,tsconfig.json,ci.yml} -E "sk-ant-[a-zA-Z0-9_-]{20,}|sk-or-[a-zA-Z0-9_-]{20,}|secret_[a-zA-Z0-9]{20,}" . || true)
         
         if [ ! -z "$EXPOSED_KEYS" ]; then
           echo "❌ ERROR: Hardcoded API keys or Notion secrets detected in the codebase!"
@@ -50,3 +50,6 @@ jobs:
         # Mock environment variables to satisfy build-time requirements
         NEXT_PUBLIC_HAS_API_KEY: "true"
         ANTHROPIC_API_KEY: "dummy-key"
+
+    - name: Offline API smoke
+      run: node scripts/smoke-api.mjs

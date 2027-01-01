@@ -1,23 +1,13 @@
 import { NextResponse } from "next/server";
+import { isSOPInput, isEditableSOP } from "@/lib/validation";
 import { generateSOP } from "@/lib/claude";
 import type { GenerateResponse, SOPInput } from "@/types/sop";
 
 export async function POST(request: Request) {
   try {
-    const body: SOPInput = await request.json();
-
-    if (!body.rawDescription?.trim()) {
-      return NextResponse.json<GenerateResponse>(
-        { success: false, error: "Vui lòng nhập mô tả quy trình" },
-        { status: 400 }
-      );
-    }
-
-    if (body.rawDescription.trim().length < 20) {
-      return NextResponse.json<GenerateResponse>(
-        { success: false, error: "Mô tả quá ngắn. Vui lòng cung cấp thêm thông tin về quy trình." },
-        { status: 400 }
-      );
+    const body: unknown = await request.json().catch(() => null);
+    if (!isSOPInput(body)) {
+      return NextResponse.json<GenerateResponse>({ success: false, error: "Mô tả, người tạo, phòng ban hoặc ngôn ngữ không hợp lệ" }, { status: 400 });
     }
 
     // Demo mode: return mock SOP if no API key
@@ -32,12 +22,14 @@ export async function POST(request: Request) {
       body.language
     );
 
+    if (!isEditableSOP({ ...sop, createdBy: body.createdBy, rawInput: body.rawDescription })) {
+      return NextResponse.json<GenerateResponse>({ success: false, error: "Kết quả AI không đúng cấu trúc SOP" }, { status: 502 });
+    }
     return NextResponse.json<GenerateResponse>({ success: true, sop });
   } catch (error) {
     console.error("Generate API error:", error);
-    const message = error instanceof Error ? error.message : "Lỗi không xác định";
     return NextResponse.json<GenerateResponse>(
-      { success: false, error: `Lỗi tạo SOP: ${message}` },
+      { success: false, error: "Không thể tạo SOP; vui lòng thử lại" },
       { status: 500 }
     );
   }

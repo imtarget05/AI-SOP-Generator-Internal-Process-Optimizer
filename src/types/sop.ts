@@ -58,6 +58,8 @@ export interface GenerateResponse {
 
 export interface SaveResponse {
   success: boolean;
+  mode?: "demo" | "saved";
+  sheetsStatus?: "logged" | "skipped" | "failed";
   notionUrl?: string;
   sheetsRow?: number;
   error?: string;

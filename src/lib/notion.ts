@@ -10,8 +10,7 @@ const DATABASE_ID = process.env.NOTION_DATABASE_ID || "";
 export async function saveSOP(sop: EditableSOP): Promise<string> {
   // Check if we're in demo mode
   if (!process.env.NOTION_API_KEY || !process.env.NOTION_DATABASE_ID) {
-    console.warn("Notion API not configured — running in demo mode");
-    return "https://notion.so/demo-page";
+    throw new Error("Notion API not configured");
   }
 
   const stepsText = sop.steps
@@ -111,7 +110,7 @@ export async function saveSOP(sop: EditableSOP): Promise<string> {
         type: "code" as const,
         code: {
           language: "plain text" as const,
-          rich_text: [{ type: "text" as const, text: { content: stepsText } }],
+          rich_text: Array.from({ length: Math.ceil(stepsText.length / 1800) }, (_, i) => ({ type: "text" as const, text: { content: stepsText.slice(i * 1800, (i + 1) * 1800) } })),
         },
       },
       // Risks block

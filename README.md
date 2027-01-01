@@ -74,3 +74,9 @@ Dự án được cấu hình quy trình tích hợp liên tục (CI/CD) tối g
 * [Báo cáo chi tiết kiểm thử tính năng (Test Cases)](docs/TEST_REPORT.md)
 * [Bảng phân tích ROI & So sánh thời gian thực tế](docs/TIME_COMPARISON_REPORT.md)
 * [Danh sách 5 Bug cốt lõi đã tìm thấy và cách xử lý](docs/BUG_LIST.md)
+
+### Save reliability and offline verification
+
+The save API validates nested SOP fields and rejects malformed bodies with HTTP 400. With no Notion configuration it returns `mode: demo` and `sheetsStatus: skipped` (no external writes). Partial Notion configuration returns 503. A Notion request failure is 502; check the destination before retrying because the remote write may have completed. If Notion returns success and Sheets fails, the response retains the real Notion URL and reports Sheets `failed` rather than implying both succeeded. The UI distinguishes these outcomes. This is not durable idempotency: production still requires authentication, organization isolation, persisted approval/idempotency records, and security review. Demo output is a sample template, not evidence of live LLM or integrations.
+
+Run `npm ci`, `npm run build`, then `node scripts/smoke-api.mjs` for a localhost HTTP smoke test with all integration credentials explicitly disabled. No external services or paid API calls are used. Live integrations remain unverified by that smoke test.
