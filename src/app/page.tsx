@@ -8,12 +8,13 @@ import LoadingSpinner from "@/components/LoadingSpinner";
 import SuccessModal from "@/components/SuccessModal";
 import type { SOPInput, EditableSOP, GenerateResponse, SaveResponse } from "@/types/sop";
 
-type AppState = "input" | "loading" | "preview" | "saving" | "done";
+type AppState = "input" | "loading" | "preview" | "approving" | "saving" | "done";
 
 export default function Home() {
   const [appState, setAppState] = useState<AppState>("input");
   const [currentSOP, setCurrentSOP] = useState<EditableSOP | null>(null);
-  const [savedResult, setSavedResult] = useState<{ notionUrl: string } | null>(null);
+  const [approvalToken, setApprovalToken] = useState<string | null>(null);
+  const [savedResult, setSavedResult] = useState<SaveResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isDemo, setIsDemo] = useState(true);
   const [integrations, setIntegrations] = useState({ hasNotion: false, hasSheets: false });
@@ -60,6 +61,7 @@ export default function Home() {
       };
 
       setCurrentSOP(editableSOP);
+      setApprovalToken(null);
       setAppState("preview");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Lỗi kết nối server";
@@ -68,9 +70,39 @@ export default function Home() {
     }
   };
 
-  // Step 2 → 3: Save to Notion + Sheets
-  const handleSave = async () => {
+  const handleSOPChange = (sop: EditableSOP) => {
+    setCurrentSOP(sop);
+    setApprovalToken(null);
+  };
+
+  const handleApprove = async () => {
     if (!currentSOP) return;
+    setAppState("approving");
+    setError(null);
+
+    try {
+      const approvalResponse = await fetch("/api/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sop: currentSOP }),
+      });
+      const approval = await approvalResponse.json();
+      if (!approvalResponse.ok || !approval.success || !approval.approvalToken) {
+        throw new Error(approval.error || "Không thể phê duyệt phiên bản SOP hiện tại");
+      }
+
+      setApprovalToken(approval.approvalToken);
+      setAppState("preview");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Lỗi xác nhận phiên bản SOP";
+      setError(msg);
+      setAppState("preview");
+    }
+  };
+
+  // Step 2 → 3: Save the exact revision the user acknowledged.
+  const handleSave = async () => {
+    if (!currentSOP || !approvalToken) return;
     setAppState("saving");
     setError(null);
 
@@ -78,16 +110,15 @@ export default function Home() {
       const res = await fetch("/api/save", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(currentSOP),
+        body: JSON.stringify({ sop: currentSOP, approvalToken }),
       });
-
       const data: SaveResponse = await res.json();
 
       if (!res.ok || !data.success) {
         throw new Error(data.error || "Lỗi khi lưu SOP");
       }
 
-      setSavedResult({ notionUrl: data.notionUrl || "https://notion.so/demo-page" });
+      setSavedResult(data);
       setAppState("done");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Lỗi lưu dữ liệu";
@@ -100,12 +131,13 @@ export default function Home() {
   const handleReset = () => {
     setAppState("input");
     setCurrentSOP(null);
+    setApprovalToken(null);
     setSavedResult(null);
     setError(null);
   };
 
   const currentStep = appState === "input" || appState === "loading" ? 1
-    : appState === "preview" || appState === "saving" ? 2
+    : appState === "preview" || appState === "approving" || appState === "saving" ? 2
     : 3;
 
   return (
@@ -175,13 +207,18 @@ export default function Home() {
         )}
 
         {/* Step 2: Preview & Edit */}
-        {(appState === "preview" || appState === "saving") && currentSOP && (
+        {(appState === "preview" || appState === "approving" || appState === "saving") && currentSOP && (
           <SOPPreview
             sop={currentSOP}
-            onChange={setCurrentSOP}
-            onApprove={handleSave}
-            onBack={() => setAppState("input")}
-            isSaving={appState === "saving"}
+            onChange={handleSOPChange}
+            onApprove={handleApprove}
+            onSave={handleSave}
+            approvalToken={approvalToken}
+            onBack={() => {
+              setApprovalToken(null);
+              setAppState("input");
+            }}
+            isBusy={appState === "approving" || appState === "saving"}
           />
         )}
 
@@ -203,6 +240,8 @@ export default function Home() {
             <SuccessModal
               sopTitle={currentSOP.title}
               notionUrl={savedResult.notionUrl}
+              mode={savedResult.mode}
+              sheetsStatus={savedResult.sheetsStatus}
               stepCount={currentSOP.steps.length}
               onCreateNew={handleReset}
             />

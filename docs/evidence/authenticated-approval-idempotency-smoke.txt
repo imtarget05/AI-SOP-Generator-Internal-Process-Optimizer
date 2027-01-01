@@ -1,0 +1,46 @@
+SOP authenticated approval and durable idempotency local smoke
+============================================================
+
+Branch: feat/sop-validation-reliability
+Commit: d4d275955821d8e4c539e046c67b480341268041
+Server: localhost:3108
+Secrets: test-only synthetic values, not stored in the repository
+Idempotency store: temporary /tmp/sop-idempotency-local.json
+External providers/storage: disabled
+
+Commands and observed output
+----------------------------
+
+POST /api/approve
+Authorization: Bearer <test actor token org-a>
+Result:
+{"success":true,"revisionHash":"5f5b3c3dcddbbf397743cf375de9399e55505509bd4483e3569b71ac6167a108","expiresAt":"...","approvalToken":"..."}
+
+POST /api/save
+Authorization: Bearer <test actor token org-a>
+Idempotency-Key: local-save-same-token
+Result:
+{"success":true,"mode":"demo","sheetsStatus":"skipped"}
+HTTP 200
+
+Repeated identical POST /api/save
+Authorization: Bearer <test actor token org-a>
+Idempotency-Key: local-save-same-token
+Result:
+{"success":true,"mode":"demo","sheetsStatus":"skipped"}
+HTTP 200
+
+POST /api/save
+Authorization: Bearer <test actor token org-b>
+Idempotency-Key: local-save-tenant
+Approval token issued for org-a
+Result:
+{"success":false,"error":"Bản SOP đã thay đổi hoặc token phê duyệt không hợp lệ/hết hạn"}
+HTTP 409
+
+Limits
+------
+The actor token is a test-only local HMAC convention. It does not prove a
+production identity provider, database-backed distributed locking, or
+Notion/Sheets external retry behavior. No customer data or live organization
+was used.
