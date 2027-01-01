@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
+  abandonSOPIdempotency,
+  claimSOPIdempotency,
+  completeSOPIdempotency,
   createSOPRevisionHash,
   getImpactedStepIds,
+  issueSOPActorToken,
   issueSOPApproval,
+  SOPIdempotencyConflictError,
   validateSOPGraph,
+  verifySOPActorToken,
   verifySOPApproval,
 } from "./sop-integrity.mjs";
 
@@ -98,4 +107,56 @@ test("approval is signed, expires, and is bound to the exact SOP revision", () =
   assert.equal(verifySOPApproval(sop, `${nullClaims}.${nullSignature}`, SECRET, 1001), false);
   assert.notEqual(createSOPRevisionHash(sop), createSOPRevisionHash({ ...sop, title: "Edited" }));
   assert.throws(() => issueSOPApproval(sop, "short"), /at least 32 bytes/);
+});
+
+test("actor approval tokens fence tenant and actor identity", () => {
+  const sop = { title: "Test", steps: [{ id: 1, dependsOn: [] }] };
+  const actor = { subject: "user-1", organizationId: "org-a" };
+  const token = issueSOPActorToken(actor.subject, actor.organizationId, SECRET, 1000);
+  assert.deepEqual(verifySOPActorToken(token, SECRET, 1001), actor);
+  assert.equal(verifySOPActorToken(token, SECRET, 1000 + 30 * 60 * 1000), null);
+  const approval = issueSOPApproval(sop, SECRET, 1000, actor);
+  assert.equal(verifySOPApproval(sop, approval.approvalToken, SECRET, 1001, actor), true);
+  assert.equal(
+    verifySOPApproval(
+      sop,
+      approval.approvalToken,
+      SECRET,
+      1001,
+      { subject: "user-1", organizationId: "org-b" },
+    ),
+    false,
+  );
+});
+
+test("durable idempotency replays exact saves and rejects conflicting fingerprints", () => {
+  const directory = mkdtempSync(join(tmpdir(), "sop-idempotency-"));
+  const storePath = join(directory, "idempotency.json");
+  try {
+    const first = claimSOPIdempotency("save-1", "fingerprint-a", storePath);
+    assert.equal(first.replay, false);
+    completeSOPIdempotency("save-1", { success: true, mode: "demo" }, storePath);
+    assert.deepEqual(claimSOPIdempotency("save-1", "fingerprint-a", storePath), {
+      replay: true,
+      response: { success: true, mode: "demo" },
+    });
+    assert.throws(
+      () => claimSOPIdempotency("save-1", "fingerprint-b", storePath),
+      SOPIdempotencyConflictError,
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("abandoned idempotency claims can be retried", () => {
+  const directory = mkdtempSync(join(tmpdir(), "sop-idempotency-"));
+  const storePath = join(directory, "idempotency.json");
+  try {
+    claimSOPIdempotency("save-2", "fingerprint-a", storePath);
+    abandonSOPIdempotency("save-2", storePath);
+    assert.equal(claimSOPIdempotency("save-2", "fingerprint-a", storePath).replay, false);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

@@ -18,19 +18,20 @@ The feature commit includes the previously committed request validation/save-out
 
 - `npm run lint`: passed.
 - `npm run test:integrity`: 4 test groups passed; exercises 30 generated DAGs, 30 generated cycles, 30 exact impact sets, and approval hash/signature/expiry cases.
+- Authenticated actor/tenant/idempotency tests: 7 test groups passed, including actor-bound approval, cross-tenant rejection, exact replay and conflicting key fingerprint rejection.
 - `npm run build`: passed with Next.js 16.5.3 and TypeScript.
 - `node scripts/smoke-api.mjs`: passed 11 localhost HTTP checks using an offline signing key and no provider/storage credentials.
 - `npm audit`: passed; zero vulnerabilities reported.
 - `npm ci`: passed with 0 vulnerabilities; npm warned that `node-domexception` is deprecated and ESLint 9.39.5 is unsupported.
 - Logs: `docs/evidence/install.log`, `lint.log`, `integrity-tests.log`, `build.log`, `http-smoke.log`, and `dependency-audit-full.log`.
-- External provider integrations, authentication, and organization isolation were not tested or implemented.
+- External provider integrations remain unverified. Local test-only actor tokens prove actor-bound approval and organization comparison; no production identity provider or database-backed distributed lock was implemented.
 
 ## Blockers and next actions
 
 1. Revisit ESLint after the Next.js plugin dependency graph supports a maintained ESLint release. ESLint 10 currently creates invalid peer ranges; ESLint 9.39.5 is the latest compatible release but is flagged unsupported.
 2. Review and justify the major framework/dependency version changes in `package.json` and `package-lock.json`; rerun the full validation after any changes.
-3. Add authenticated approver identity and organization-scoped authorization before describing this as a secure approval workflow.
-4. Add durable approval/idempotency state and mocked integration tests before designing safe retries for external writes.
+3. Replace the test-only HMAC actor token convention with a production identity provider and authorization service before production use.
+4. Replace file-backed idempotency with a database-backed distributed store and add concurrency/recovery tests before production retries.
 5. Re-run dependency audit after future package changes; the current full audit reported zero vulnerabilities.
 6. Continue review on PR #1. No deployment or merge was performed in this checkpoint.
 

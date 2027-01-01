@@ -1,4 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 const APPROVAL_TTL_MS = 30 * 60 * 1000;
 
@@ -116,18 +118,73 @@ function approvalSecretIsValid(secret) {
   return typeof secret === "string" && Buffer.byteLength(secret, "utf8") >= 32;
 }
 
-export function issueSOPApproval(sop, secret, now = Date.now()) {
+export function issueSOPActorToken(subject, organizationId, secret, now = Date.now()) {
+  if (!approvalSecretIsValid(secret)) {
+    throw new Error("SOP_AUTH_SECRET must be configured with at least 32 bytes");
+  }
+  if (!subject || !organizationId) {
+    throw new Error("actor subject and organizationId are required");
+  }
+  const payload = Buffer.from(JSON.stringify({
+    subject,
+    organizationId,
+    expiresAt: now + APPROVAL_TTL_MS,
+  })).toString("base64url");
+  const signature = createHmac("sha256", secret).update(payload).digest("base64url");
+  return `${payload}.${signature}`;
+}
+
+export function verifySOPActorToken(token, secret, now = Date.now()) {
+  if (!approvalSecretIsValid(secret) || typeof token !== "string") return null;
+  const [payload, signature, extra] = token.split(".");
+  if (!payload || !signature || extra !== undefined) return null;
+  let claims;
+  try {
+    claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+  if (
+    !claims ||
+    typeof claims !== "object" ||
+    Array.isArray(claims) ||
+    typeof claims.subject !== "string" ||
+    !claims.subject ||
+    typeof claims.organizationId !== "string" ||
+    !claims.organizationId ||
+    !Number.isSafeInteger(claims.expiresAt) ||
+    claims.expiresAt <= now
+  ) {
+    return null;
+  }
+  const expected = createHmac("sha256", secret).update(payload).digest();
+  let provided;
+  try {
+    provided = Buffer.from(signature, "base64url");
+  } catch {
+    return null;
+  }
+  return provided.length === expected.length && timingSafeEqual(provided, expected)
+    ? { subject: claims.subject, organizationId: claims.organizationId }
+    : null;
+}
+
+export function issueSOPApproval(sop, secret, now = Date.now(), actor = null) {
   if (!approvalSecretIsValid(secret)) {
     throw new Error("SOP_APPROVAL_SECRET must be configured with at least 32 bytes");
   }
   const revisionHash = createSOPRevisionHash(sop);
   const expiresAt = now + APPROVAL_TTL_MS;
-  const payload = Buffer.from(JSON.stringify({ revisionHash, expiresAt })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({
+    revisionHash,
+    expiresAt,
+    ...(actor ? { actorId: actor.subject, organizationId: actor.organizationId } : {}),
+  })).toString("base64url");
   const signature = createHmac("sha256", secret).update(payload).digest("base64url");
   return { revisionHash, expiresAt, approvalToken: `${payload}.${signature}` };
 }
 
-export function verifySOPApproval(sop, token, secret, now = Date.now()) {
+export function verifySOPApproval(sop, token, secret, now = Date.now(), actor = null) {
   if (!approvalSecretIsValid(secret) || typeof token !== "string") return false;
   const [payload, signature, extra] = token.split(".");
   if (!payload || !signature || extra !== undefined) return false;
@@ -147,6 +204,12 @@ export function verifySOPApproval(sop, token, secret, now = Date.now()) {
   ) {
     return false;
   }
+  if (
+    actor &&
+    (claims.actorId !== actor.subject || claims.organizationId !== actor.organizationId)
+  ) {
+    return false;
+  }
 
   const expected = createHmac("sha256", secret).update(payload).digest();
   let provided;
@@ -156,4 +219,83 @@ export function verifySOPApproval(sop, token, secret, now = Date.now()) {
     return false;
   }
   return provided.length === expected.length && timingSafeEqual(provided, expected);
+}
+
+export class SOPIdempotencyConflictError extends Error {}
+
+export class SOPIdempotencyInFlightError extends Error {}
+
+function readIdempotencyStore(storePath) {
+  if (!existsSync(storePath)) return {};
+  const parsed = JSON.parse(readFileSync(storePath, "utf8"));
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("SOP idempotency store is malformed");
+  }
+  return parsed;
+}
+
+function writeIdempotencyStore(storePath, store) {
+  mkdirSync(dirname(storePath), { recursive: true });
+  const temporaryPath = `${storePath}.${process.pid}.${Date.now()}.tmp`;
+  writeFileSync(temporaryPath, JSON.stringify(store), { mode: 0o600 });
+  renameSync(temporaryPath, storePath);
+}
+
+function withIdempotencyLock(storePath, operation) {
+  const lockPath = `${storePath}.lock`;
+  mkdirSync(dirname(storePath), { recursive: true });
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    try {
+      mkdirSync(lockPath);
+      try {
+        return operation();
+      } finally {
+        rmSync(lockPath, { recursive: true, force: true });
+      }
+    } catch (error) {
+      if (error?.code !== "EEXIST") throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+  throw new SOPIdempotencyInFlightError("SOP idempotency store is locked");
+}
+
+export function claimSOPIdempotency(key, fingerprint, storePath) {
+  if (typeof key !== "string" || key.trim().length === 0) {
+    throw new Error("Idempotency-Key is required");
+  }
+  if (typeof fingerprint !== "string" || fingerprint.length === 0) {
+    throw new Error("idempotency fingerprint is required");
+  }
+  return withIdempotencyLock(storePath, () => {
+    const store = readIdempotencyStore(storePath);
+    const existing = store[key];
+    if (existing) {
+      if (existing.fingerprint !== fingerprint) {
+        throw new SOPIdempotencyConflictError("Idempotency-Key was used for a different request");
+      }
+      if (existing.status === "completed") return { replay: true, response: existing.response };
+      throw new SOPIdempotencyInFlightError("SOP save is already in progress");
+    }
+    store[key] = { fingerprint, status: "in_progress", createdAt: Date.now() };
+    writeIdempotencyStore(storePath, store);
+    return { replay: false, response: null };
+  });
+}
+
+export function completeSOPIdempotency(key, response, storePath) {
+  withIdempotencyLock(storePath, () => {
+    const store = readIdempotencyStore(storePath);
+    if (!store[key]) throw new Error("SOP idempotency claim does not exist");
+    store[key] = { ...store[key], status: "completed", response };
+    writeIdempotencyStore(storePath, store);
+  });
+}
+
+export function abandonSOPIdempotency(key, storePath) {
+  withIdempotencyLock(storePath, () => {
+    const store = readIdempotencyStore(storePath);
+    delete store[key];
+    writeIdempotencyStore(storePath, store);
+  });
 }
